@@ -51,7 +51,7 @@
 <script>
 const ITER = 210000;
 const enc = new TextEncoder();
-let PW = "", MD = {}, CUR = "";
+let PW = "", MD = {}, CUR = "", ITEMS = [], VERIFIED = false;
 
 async function derive(pw, salt) {
   const base = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveKey"]);
@@ -79,7 +79,16 @@ async function show(id) {
     const t = await (await fetch("reports/" + id + ".txt", {cache:"no-store"})).text();
     MD[id] = await decrypt(PW, t.trim());
     render(MD[id]);
+    if (!VERIFIED) {
+      VERIFIED = true;
+      document.getElementById("state").textContent = "열림 · " + ITEMS.length + "건";
+    }
   } catch (e) {
+    // 복호화 실패 = 비밀번호 틀림. "열림"으로 보이자리 않고 입력창을 다시 내린다.
+    VERIFIED = false;
+    sessionStorage.removeItem("jh_pw");
+    document.getElementById("gate").hidden = false;
+    document.getElementById("lock").hidden = true;
     document.getElementById("out").innerHTML = '<p class="err">복호화 실패 — 비밀번호가 틀렸습니다.</p>';
   }
 }
@@ -87,10 +96,9 @@ async function unlock(pw) {
   PW = pw;
   const list = document.getElementById("list");
   list.innerHTML = "";
-  let items = [];
-  try { items = await (await fetch("index.json", {cache:"no-store"})).json(); }
+  try { ITEMS = await (await fetch("index.json", {cache:"no-store"})).json(); }
   catch (e) { return fail("목록을 읽을 수 없습니다."); }
-  for (const it of items) {
+  for (const it of ITEMS) {
     const b = document.createElement("button");
     b.textContent = it.label; b.dataset.id = it.id;
     b.onclick = () => show(it.id);
@@ -99,8 +107,8 @@ async function unlock(pw) {
   sessionStorage.setItem("jh_pw", pw);
   document.getElementById("gate").hidden = true;
   document.getElementById("lock").hidden = false;
-  document.getElementById("state").textContent = "열림 · " + items.length + "건";
-  if (items.length) show(items[0].id);
+  document.getElementById("state").textContent = "";
+  if (ITEMS.length) show(ITEMS[0].id);
 }
 document.getElementById("go").onclick = () => unlock(document.getElementById("pw").value);
 document.getElementById("pw").addEventListener("keydown", e => { if (e.key === "Enter") unlock(e.target.value); });
