@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>정시 합격예측 리포트</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<style>
+  :root { --bd:#d9dee7; --fg:#16202e; --mut:#5a6779; --bg:#f6f8fb; --card:#fff; --acc:#1a5fb4; --warn:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bd:#2b3444; --fg:#e6ebf2; --mut:#93a0b4; --bg:#10151d; --card:#161d27; --acc:#6ba8f5; --warn:#ff8a80; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.65 -apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--bd); padding:12px 16px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
+  input[type=password] { flex:0 1 200px; padding:8px 10px; border:1px solid var(--bd); border-radius:8px; background:var(--bg); color:var(--fg); font-size:14px; }
+  button { padding:8px 12px; border:1px solid var(--bd); border-radius:8px; background:var(--bg); color:var(--fg); cursor:pointer; font-size:14px; }
+  button:hover { border-color:var(--acc); color:var(--acc); }
+  button.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  .wrap { display:flex; gap:16px; padding:16px; align-items:flex-start; max-width:1180px; margin:0 auto; }
+  nav { flex:0 0 168px; display:flex; flex-direction:column; gap:6px; position:sticky; top:64px; max-height:calc(100vh - 80px); overflow:auto; }
+  nav button { text-align:left; font-variant-numeric:tabular-nums; }
+  main { flex:1 1 auto; min-width:0; background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:18px 20px; }
+  .hint { color:var(--mut); font-size:13px; }
+  .err { color:var(--warn); font-size:14px; }
+  h3 { margin:.4em 0 .5em; font-size:17px; }
+  h4 { margin:1.3em 0 .5em; font-size:15px; color:var(--acc); }
+  table { border-collapse:collapse; width:100%; margin:.4em 0 1em; font-size:13px; display:block; overflow-x:auto; white-space:normal; }
+  th,td { border:1px solid var(--bd); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:var(--bg); }
+  ul { margin:.3em 0 .8em; padding-left:1.2em; }
+  li { margin:.18em 0; }
+  code { background:var(--bg); padding:1px 4px; border-radius:4px; }
+  @media (max-width:760px) { .wrap { flex-direction:column; } nav { position:static; flex-direction:row; flex-wrap:wrap; max-height:none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>정시 합격예측 리포트</h1>
+  <span id="gate">
+    <input type="password" id="pw" placeholder="비밀번호" autocomplete="current-password">
+    <button id="go">열기</button>
+  </span>
+  <span id="state" class="hint"></span>
+  <button id="lock" hidden>잠그기</button>
+</header>
+<div class="wrap">
+  <nav id="list"></nav>
+  <main id="out"><p class="hint">비밀번호를 입력하면 목록이 열립니다. 본문은 브라우저에서 복호화되며 서버(GitHub)에는 암호문만 있습니다.</p></main>
+</div>
+<script>
+const ITER = 210000;
+const enc = new TextEncoder();
+let PW = "", MD = {}, CUR = "";
+
+async function derive(pw, salt) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2", salt:salt, iterations:ITER, hash:"SHA-256"},
+                                 base, {name:"AES-GCM", length:256}, false, ["decrypt"]);
+}
+async function decrypt(pw, b64) {
+  const raw = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const key = await derive(pw, raw.slice(0, 16));
+  const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv: raw.slice(16, 28)}, key, raw.slice(28));
+  return new TextDecoder().decode(pt);
+}
+function render(md) {
+  const out = document.getElementById("out");
+  if (window.marked) { out.innerHTML = marked.parse(md); }
+  else { out.innerHTML = "<pre>" + md.replace(/&/g,"&amp;").replace(/</g,"&lt;") + "</pre>"; }
+}
+function fail(msg) { document.getElementById("state").innerHTML = '<span class="err">' + msg + "</span>"; }
+async function show(id) {
+  CUR = id;
+  [...document.querySelectorAll("nav button")].forEach(b => b.classList.toggle("on", b.dataset.id === id));
+  if (MD[id]) { render(MD[id]); return; }
+  document.getElementById("out").innerHTML = '<p class="hint">불러오는 중…</p>';
+  try {
+    const t = await (await fetch("reports/" + id + ".txt", {cache:"no-store"})).text();
+    MD[id] = await decrypt(PW, t.trim());
+    render(MD[id]);
+  } catch (e) {
+    document.getElementById("out").innerHTML = '<p class="err">복호화 실패 — 비밀번호가 틀렸습니다.</p>';
+  }
+}
+async function unlock(pw) {
+  PW = pw;
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  let items = [];
+  try { items = await (await fetch("index.json", {cache:"no-store"})).json(); }
+  catch (e) { return fail("목록을 읽을 수 없습니다."); }
+  for (const it of items) {
+    const b = document.createElement("button");
+    b.textContent = it.label; b.dataset.id = it.id;
+    b.onclick = () => show(it.id);
+    list.appendChild(b);
+  }
+  sessionStorage.setItem("jh_pw", pw);
+  document.getElementById("gate").hidden = true;
+  document.getElementById("lock").hidden = false;
+  document.getElementById("state").textContent = "열림 · " + items.length + "건";
+  if (items.length) show(items[0].id);
+}
+document.getElementById("go").onclick = () => unlock(document.getElementById("pw").value);
+document.getElementById("pw").addEventListener("keydown", e => { if (e.key === "Enter") unlock(e.target.value); });
+document.getElementById("lock").onclick = () => { sessionStorage.removeItem("jh_pw"); location.reload(); };
+const saved = sessionStorage.getItem("jh_pw");
+if (saved) unlock(saved);
+</script>
+</body>
+</html>
