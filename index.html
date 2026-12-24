@@ -19,6 +19,9 @@
   button.on { background:var(--acc); border-color:var(--acc); color:#fff; }
   .wrap { display:flex; gap:16px; padding:16px; align-items:flex-start; max-width:1180px; margin:0 auto; }
   nav { flex:0 0 168px; display:flex; flex-direction:column; gap:6px; position:sticky; top:64px; max-height:calc(100vh - 80px); overflow:auto; }
+  nav.data { flex:0 0 176px; }
+  nav.data .cap { color:var(--mut); font-size:12px; margin:6px 0 0; }
+  nav.data button { font-size:12.5px; padding:6px 9px; }
   nav button { text-align:left; font-variant-numeric:tabular-nums; }
   main { flex:1 1 auto; min-width:0; background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:18px 20px; }
   .hint { color:var(--mut); font-size:13px; }
@@ -46,6 +49,7 @@
 </header>
 <div class="wrap">
   <nav id="list"></nav>
+  <nav id="datalist" class="data"></nav>
   <main id="out"><p class="hint">비밀번호를 입력하면 목록이 열립니다. 본문은 브라우저에서 복호화되며 서버(GitHub)에는 암호문만 있습니다.</p></main>
 </div>
 <script>
@@ -113,6 +117,24 @@ async function unlock(pw) {
 document.getElementById("go").onclick = () => unlock(document.getElementById("pw").value);
 document.getElementById("pw").addEventListener("keydown", e => { if (e.key === "Enter") unlock(e.target.value); });
 document.getElementById("lock").onclick = () => { sessionStorage.removeItem("jh_pw"); location.reload(); };
+// 학과별 데이터(xlsx)는 비암호 공개 — 비밀번호 없이도 클릭하면 파일을 받아온다.
+async function buildData() {
+  const box = document.getElementById("datalist");
+  let names = [];
+  try { names = await (await fetch("csv.json", {cache:"no-store"})).json(); } catch (e) { return; }
+  if (!names.length) return;
+  const cap = document.createElement("div");
+  cap.className = "cap";
+  cap.textContent = "학과별 데이터 (클릭 = 다운로드)";
+  box.appendChild(cap);
+  for (const nm of names) {
+    const b = document.createElement("button");
+    b.textContent = "\u2B07 " + nm.replace(".xlsx", "");
+    b.onclick = () => { location.href = "csv/" + encodeURIComponent(nm); };
+    box.appendChild(b);
+  }
+}
+buildData();
 const saved = sessionStorage.getItem("jh_pw");
 if (saved) unlock(saved);
 </script>
